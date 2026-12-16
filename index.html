@@ -70,6 +70,10 @@
     .photo-trigger { display:block; padding:0; border:0; background:transparent; cursor:zoom-in; text-align:left; }
     .photo-trigger:focus-visible { outline:3px solid #287be0; outline-offset:3px; }
     .report-photo-thumb { display:block; width:76px; height:58px; object-fit:cover; border-radius:7px; margin-top:7px; }
+    .approved-photo-thumbnails { margin-top:8px; font-size:12px; color:var(--muted); }
+    .approved-photo-gallery { margin-bottom:5px; }
+    .approved-photo-gallery img { width:84px; height:65px; border:1px solid var(--line); }
+    .approved-photo-gallery .photo-trigger:hover img { outline:2px solid var(--blue); outline-offset:2px; }
     .photo-dialog { max-width:min(94vw,1100px); max-height:94vh; border:0; border-radius:12px; padding:14px; background:#fff; box-shadow:0 12px 60px #0008; }
     .photo-dialog::backdrop { background:rgba(0,0,0,.78); }
     .photo-dialog img { display:block; max-width:100%; max-height:calc(85vh - 130px); width:auto; height:auto; object-fit:contain; margin:auto; }
@@ -631,6 +635,7 @@ function renderReports() {
           · ${safeText(formatDate(r.created_at))}
         </p>
         <p><strong>Approved community report</strong></p>
+        <div class="approved-photo-thumbnails" data-approved-thumbnails="${safeText(r.id)}" aria-label="Approved photos for this report"></div>
         <div class="report-actions">
           <button class="text-button" type="button"
             data-show-shared="${safeText(r.id)}">
@@ -643,9 +648,89 @@ function renderReports() {
     </div>
   `).join('');
 
+  // Disconnect old scroll targets when filtering or rerendering the list.
+  if (approvedPhotoObserver) approvedPhotoObserver.disconnect();
   $('report-list').innerHTML =
     localHtml + sharedHtml ||
     '<div class="empty">No reports match this filter.</div>';
+  observeApprovedPhotoRows();
+}
+
+// Signed URLs expire quickly. Do not cache them; obtain them only when a row
+// approaches the screen and let the existing gallery fetch fresh URLs on click.
+let approvedPhotoObserver = null;
+async function loadApprovedThumbnails(holder) {
+  if (!holder.isConnected || holder.dataset.loaded === 'true') return;
+  holder.dataset.loaded = 'true';
+  const reportId = holder.dataset.approvedThumbnails;
+  const report = sharedReports.find(r => String(r.id) === reportId);
+  if (!report) return; // Never retrieve photos for reports outside the approved list.
+  holder.textContent = 'Loading photos…';
+  try {
+    const response = await fetch(
+      `${SUPABASE_URL}/functions/v1/get-approved-report-photos?report_id=${encodeURIComponent(reportId)}`,
+      { headers: { apikey: SUPABASE_PUBLISHABLE_KEY }, cache: 'no-store' }
+    );
+    if (!response.ok) throw new Error(`Photo thumbnails unavailable (${response.status})`);
+    const result = await response.json();
+    if (!Array.isArray(result.photos)) throw new Error('Unexpected photo response');
+    const photoUrls = result.photos
+      .filter(p => typeof p?.url === 'string' && p.url.startsWith('https://'))
+      .slice(0, MAX_PHOTOS).map(p => p.url);
+    if (!holder.isConnected || holder.dataset.approvedThumbnails !== reportId) return;
+    holder.replaceChildren();
+    if (!photoUrls.length) return; // No distracting empty gallery for text-only reports.
+    const gallery = document.createElement('div');
+    gallery.className = 'photo-gallery approved-photo-gallery';
+    photoUrls.forEach((url, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'photo-trigger';
+      button.dataset.sharedPhotos = reportId;
+      button.setAttribute('aria-label', `View approved report photographs (photo ${index + 1} of ${photoUrls.length})`);
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = `Approved issue photo ${index + 1}`;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      button.appendChild(img);
+      gallery.appendChild(button);
+    });
+    holder.appendChild(gallery);
+    const count = document.createElement('span');
+    count.className = 'photo-count';
+    count.textContent = `${photoUrls.length} photo${photoUrls.length === 1 ? '' : 's'} · Click to enlarge`;
+    holder.appendChild(count);
+  } catch (error) {
+    console.warn('Could not load approved photo thumbnails:', error);
+    if (!holder.isConnected) return;
+    holder.replaceChildren();
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'text-button';
+    retry.textContent = 'Photos unavailable · Retry';
+    retry.addEventListener('click', () => {
+      holder.dataset.loaded = 'false';
+      loadApprovedThumbnails(holder);
+    });
+    holder.appendChild(retry);
+  }
+}
+function observeApprovedPhotoRows() {
+  const holders = document.querySelectorAll('#report-list [data-approved-thumbnails]');
+  if (!holders.length) return;
+  if (!('IntersectionObserver' in window)) {
+    holders.forEach(loadApprovedThumbnails);
+    return;
+  }
+  approvedPhotoObserver = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (!entry.isIntersecting) return;
+      approvedPhotoObserver.unobserve(entry.target);
+      loadApprovedThumbnails(entry.target);
+    });
+  }, { rootMargin: '180px 0px' });
+  holders.forEach(holder => approvedPhotoObserver.observe(holder));
 }
 
       function chooseLocation(latlng) {
