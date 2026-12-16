@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Mission Control — Approvals | Staunton Walks</title>
+  <style>
+    :root { font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:#172b43; background:#f3f6fa; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; }
+    header { background:#276749; color:white; padding:20px clamp(18px,5vw,52px); }
+    header strong { font-size:clamp(19px,3vw,26px); }
+    header small { display:block; margin-top:5px; color:#e0f0e6; }
+    main { max-width:1050px; margin:clamp(30px,7vw,80px) auto; padding:0 16px; }
+    .panel { background:white; border:1px solid #d9e2ec; border-radius:17px; box-shadow:0 6px 22px #17324f12; padding:clamp(22px,5vw,38px); }
+    h1 { font-size:clamp(23px,4vw,30px); margin:0 0 8px; }
+    p { color:#5d6b7b; line-height:1.55; }
+    label { display:block; font-weight:650; margin:17px 0 7px; }
+    input { width:100%; font:inherit; padding:12px 13px; border:1px solid #9eb4c5; border-radius:9px; }
+    button { font:inherit; font-weight:700; border:0; border-radius:9px; cursor:pointer; padding:12px 18px; }
+    .primary { background:#276749; color:white; width:100%; margin-top:23px; }
+    .primary:hover { background:#1d5038; }
+    .secondary { background:white; color:#276749; border:1px solid #9eb4c5; }
+    button:disabled { opacity:.6; cursor:wait; }
+    #message { min-height:22px; margin-top:16px; font-size:14px; }
+    .error { color:#9b2727; }
+    .ok { color:#176b43; }
+    .small { font-size:13px; }
+    .actions { display:flex; gap:10px; margin-top:20px; }
+    [hidden] { display:none !important; }
+    .dash-head { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+    .dash-head h1 { margin:0; }
+    .stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:20px 0; }
+    .stat { background:#f1f6f2; border:1px solid #d8e6dc; border-radius:12px; padding:15px; }
+    .stat b { display:block; font-size:28px; }
+    .stat span { font-size:12px; color:#536b5f; }
+    .toolbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin:18px 0; }
+    .toolbar select { padding:9px; font:inherit; border-radius:8px; border:1px solid #9eb4c5; }
+    .report-card { border:1px solid #d9e2ec; border-radius:12px; padding:15px; margin:12px 0; }
+    .report-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+    .pill { background:#edf1f5; color:#415267; border-radius:99px; padding:4px 9px; font-size:12px; font-weight:700; }
+    .pill.pending { background:#fff2d8; color:#815414; }
+    .pill.approved { background:#def3e7; color:#176b43; }
+    .report-card p { margin:9px 0; overflow-wrap:anywhere; }
+    .approve-button { background:#276749; color:white; margin-top:14px; }
+    .approve-button:hover { background:#1d5038; }
+    .approve-button:focus-visible { outline:3px solid #88b9d9; outline-offset:3px; }
+    .detail { color:#536477; font-size:13px; }
+    .private { background:#f4f6f8; border-left:3px solid #276749; padding:9px; margin-top:10px; font-size:13px; }
+    .thumbs { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+    .thumbs a { display:block; width:104px; height:80px; }
+    .thumbs img { width:100%; height:100%; object-fit:cover; border-radius:7px; }
+    .footer-actions { display:flex; gap:10px; align-items:center; justify-content:space-between; margin-top:16px; }
+    @media(max-width:560px) { .stats { gap:6px; } .stat { padding:10px; } .stat b { font-size:22px; } }
+    a { color:#276749; }
+  </style>
+</head>
+<body>
+  <header><strong>🚶 Staunton Walks · Mission Control</strong><small>Private administrator access</small></header>
+  <main>
+    <section class="panel" id="login-panel">
+      <h1>Administrator sign in</h1>
+      <p>Sign in with your Staunton Walks administrator account. This login is separate from your Supabase Dashboard account.</p>
+      <form id="login-form">
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button class="primary" id="login-button" type="submit">Sign in securely</button>
+      </form>
+    </section>
+    <section class="panel" id="admin-panel" hidden>
+      <h1>Welcome to Mission Control! 💚</h1>
+      <p>Your sign-in and administrator permissions were verified by the server.</p>
+      <p class="small">Administrator review: approve only after checking report descriptions and all photos. Reporter names and pending photos are private. Do not share this screen or its temporary photo links.</p>
+      <div class="dash-head"><strong>Community reports</strong><div class="actions"><button class="secondary" type="button" id="refresh-button">Refresh</button><button class="secondary" type="button" id="logout-button">Sign out</button></div></div>
+      <div class="stats"><div class="stat"><b id="total-count">—</b><span>Total on this page</span></div><div class="stat"><b id="pending-count">—</b><span>Pending on this page</span></div><div class="stat"><b id="approved-count">—</b><span>Approved on this page</span></div></div>
+      <div class="toolbar"><label for="status-filter" style="margin:0">Show <select id="status-filter"><option value="all">All reports</option><option value="pending">Pending</option><option value="approved">Approved</option></select></label><span class="small" id="paging-note"></span></div>
+      <div id="report-results" aria-live="polite"><p>Loading reports...</p></div>
+      <div class="footer-actions"><button class="secondary" id="prev-page" type="button">← Previous</button><button class="secondary" id="next-page" type="button">Next →</button></div>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+    <p class="small"><a href="/">← Return to public Staunton Walks map</a></p>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script>
+    (() => {
+      'use strict';
+      const SUPABASE_URL = 'https://gygkdxiisugxvjcktkjt.supabase.co';
+      // Public/publishable key only. No secret or service_role keys belong here.
+      const PUBLISHABLE_KEY = 'sb_publishable_aP48erzABmef587o09sLRQ_OW4UFyGC';
+      const AUTH_CHECK_URL = SUPABASE_URL + '/functions/v1/check-admin-access';
+      const REPORTS_URL = SUPABASE_URL + '/functions/v1/list-admin-reports';
+      const APPROVE_URL = SUPABASE_URL + '/functions/v1/approve-admin-report';
+      const client = window.supabase.createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'staunton-walks-admin-session' }
+      });
+      const byId = id => document.getElementById(id);
+      const msg = byId('message');
+      const button = byId('login-button');
+      let running = false;
+      let reportPage = 0;
+      let reportTotal = 0;
+      let allReports = [];
+      let loadingReports = false;
+      let approvingReport = false;
+      function message(text, error = false) {
+        msg.textContent = text;
+        msg.className = error ? 'error' : 'ok';
+      }
+      function view(authorized) {
+        byId('login-panel').hidden = authorized;
+        byId('admin-panel').hidden = !authorized;
+        if (!authorized) { allReports = []; reportTotal = 0; byId('report-results').replaceChildren(); }
+      }
+      async function verifySession(session) {
+        if (!session?.access_token) { view(false); return false; }
+        const response = await fetch(AUTH_CHECK_URL, {
+          method: 'POST',
+          headers: {
+            apikey: PUBLISHABLE_KEY,
+            authorization: `Bearer ${session.access_token}`,
+            'content-type': 'application/json'
+          },
+          body: '{}',
+          cache: 'no-store'
+        });
+        if (response.status === 401 || response.status === 403) {
+          await client.auth.signOut();
+          view(false);
+          message('Sign-in does not have administrator access.', true);
+          return false;
+        }
+        if (!response.ok) throw new Error('Administrator verification is temporarily unavailable.');
+        const result = await response.json();
+        if (result?.authorized !== true) throw new Error('Administrator verification was not confirmed.');
+        view(true);
+        message('Signed in and administrator access verified.');
+        await loadAdminReports();
+        return true;
+      }
+      const make = (tag, cls, content) => {
+        const el = document.createElement(tag);
+        if (cls) el.className = cls;
+        if (content !== undefined) el.textContent = String(content);
+        return el;
+      };
+      const fmtDate = value => {
+        if (!value) return 'Not recorded';
+        const d = new Date(value);
+        return Number.isNaN(d.getTime()) ? 'Not recorded' : d.toLocaleDateString();
+      };
+      function renderAdminReports() {
+        const area = byId('report-results');
+        area.replaceChildren();
+        const selected = byId('status-filter').value;
+        const visible = allReports.filter(r => selected === 'all' || r.status === selected);
+        for (const report of visible) {
+          const card = make('article', 'report-card');
+          const head = make('div', 'report-head');
+          head.append(make('strong', '', report.type || 'Other'));
+          const badge = make('span', 'pill ' + (report.status === 'pending' ? 'pending' : 'approved'), report.status === 'pending' ? 'Pending review' : 'Approved');
+          head.append(badge); card.append(head);
+          card.append(make('p', '', report.description || 'No description provided.'));
+          card.append(make('div', 'detail', 'Submitted: ' + fmtDate(report.created_at)));
+          const progress = ({reported:'Reported',in_progress:'In Progress',completed:'Completed'})[report.progress_status] || 'Reported';
+          card.append(make('div', 'detail', 'Progress: ' + progress));
+          if (report.progress_note) card.append(make('p', 'detail', 'Observation: ' + report.progress_note));
+          if (report.progress_observed_on) card.append(make('div', 'detail', 'Observed: ' + fmtDate(report.progress_observed_on)));
+          if (Number.isFinite(Number(report.lat)) && Number.isFinite(Number(report.lng))) {
+            const loc = make('a', 'small', 'View location on map');
+            const lat = Number(report.lat), lng = Number(report.lng);
+            loc.href = 'https://www.openstreetmap.org/?mlat=' + encodeURIComponent(lat) + '&mlon=' + encodeURIComponent(lng) + '#map=17/' + lat + '/' + lng;
+            loc.target = '_blank'; loc.rel = 'noopener noreferrer'; card.append(loc);
+          }
+          const name = make('div', 'private', 'PRIVATE — Reporter name: ' + (report.reporter_name || 'Not provided'));
+          card.append(name);
+          if (Array.isArray(report.photos) && report.photos.length) {
+            const photos = make('div', 'thumbs');
+            report.photos.forEach((p, index) => {
+              if (typeof p.url !== 'string' || !p.url.startsWith(SUPABASE_URL + '/storage/')) return;
+              const link = make('a'); link.href = p.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+              link.title = 'Open photo ' + (index + 1) + ' in a new tab';
+              const img = make('img'); img.src = p.url; img.alt = 'Report photo ' + (index + 1); img.loading = 'lazy';
+              link.append(img); photos.append(link);
+            });
+            card.append(photos);
+          }
+          if (report.status === 'pending') {
+            const approve = make('button', 'approve-button', 'Approve report');
+            approve.type = 'button';
+            approve.dataset.approveReport = String(report.id);
+            approve.disabled = approvingReport;
+            card.append(approve);
+          }
+          area.append(card);
+        }
+        if (!visible.length) area.append(make('p', 'small', allReports.length ? 'No reports with that status on this page.' : 'No reports on this page.'));
+        byId('total-count').textContent = String(allReports.length);
+        byId('pending-count').textContent = String(allReports.filter(r => r.status === 'pending').length);
+        byId('approved-count').textContent = String(allReports.filter(r => r.status === 'approved').length);
+        const from = reportTotal ? reportPage * 20 + 1 : 0;
+        const to = Math.min(reportTotal, (reportPage + 1) * 20);
+        byId('paging-note').textContent = 'Showing ' + from + '–' + to + ' of ' + reportTotal + ' total · Filter applies to this page';
+        byId('prev-page').disabled = reportPage <= 0 || loadingReports;
+        byId('next-page').disabled = (reportPage + 1) * 20 >= reportTotal || loadingReports;
+      }
+      async function loadAdminReports() {
+        if (loadingReports) return;
+        loadingReports = true;
+        byId('refresh-button').disabled = true;
+        byId('prev-page').disabled = true;
+        byId('next-page').disabled = true;
+        byId('report-results').replaceChildren(make('p', 'small', 'Loading private reports...'));
+        try {
+          const { data: { session } } = await client.auth.getSession();
+          if (!session?.access_token) throw new Error('Please sign in again.');
+          const response = await fetch(REPORTS_URL, {
+            method: 'POST', cache: 'no-store',
+            headers: { apikey: PUBLISHABLE_KEY, authorization: 'Bearer ' + session.access_token, 'content-type': 'application/json' },
+            body: JSON.stringify({ page: reportPage }),
+          });
+          if (response.status === 401 || response.status === 403) {
+            await client.auth.signOut(); view(false); throw new Error('Administrator access is unavailable. Please sign in again.');
+          }
+          if (!response.ok) {
+            let detail = '';
+            try { detail = (await response.json()).error || ''; } catch { /* ignore */ }
+            throw new Error(detail || 'Could not load private report records.');
+          }
+          const result = await response.json();
+          if (!Array.isArray(result.reports)) throw new Error('Unexpected server response.');
+          allReports = result.reports;
+          reportTotal = Number(result.total) || 0;
+          renderAdminReports();
+          message('Private reports loaded successfully.');
+        } catch (error) {
+          allReports = [];
+          byId('report-results').replaceChildren(make('p', 'error', error.message || 'Unable to load reports.'));
+          message(error.message || 'Unable to load reports.', true);
+        } finally {
+          loadingReports = false;
+          byId('refresh-button').disabled = false;
+          byId('prev-page').disabled = reportPage <= 0;
+          byId('next-page').disabled = (reportPage + 1) * 20 >= reportTotal;
+        }
+      }
+      // Only approve pending reports, after explicit administrator confirmation.
+      // The Edge Function independently authenticates and authorizes each update.
+      byId('report-results').addEventListener('click', async event => {
+        const target = event.target.closest('[data-approve-report]');
+        if (!target || approvingReport) return;
+        const report = allReports.find(r => r.id === target.dataset.approveReport);
+        if (!report || report.status !== 'pending') return;
+        if (!window.confirm('Approve this report for public display?\n\nConfirm you reviewed its description AND all attached photos.')) return;
+        approvingReport = true;
+        target.disabled = true;
+        message('Approving report...');
+        try {
+          const { data: { session }, error: sessionError } = await client.auth.getSession();
+          if (sessionError || !session?.access_token) throw new Error('Please sign in again.');
+          const response = await fetch(APPROVE_URL, {
+            method: 'POST', cache: 'no-store',
+            headers: { apikey: PUBLISHABLE_KEY, authorization: 'Bearer ' + session.access_token, 'content-type': 'application/json' },
+            body: JSON.stringify({ report_id: report.id }),
+          });
+          let result = {};
+          try { result = await response.json(); } catch { /* ignore */ }
+          if (response.status === 401 || response.status === 403) {
+            await client.auth.signOut();
+            view(false);
+            throw new Error('Administrator session is no longer authorized. Please sign in again.');
+          }
+          if (!response.ok || result.approved !== true) throw new Error(result.error || 'Approval failed. Please refresh and try again.');
+          await loadAdminReports();
+          message('Report approved successfully. It is now eligible to appear on the public map.');
+        } catch (error) {
+          message(error.message || 'Could not approve report.', true);
+          if (!byId('admin-panel').hidden) target.disabled = false;
+        } finally {
+          approvingReport = false;
+        }
+      });
+      byId('status-filter').addEventListener('change', renderAdminReports);
+      byId('refresh-button').addEventListener('click', loadAdminReports);
+      byId('prev-page').addEventListener('click', () => { if (reportPage > 0) { reportPage--; loadAdminReports(); } });
+      byId('next-page').addEventListener('click', () => { if ((reportPage + 1) * 20 < reportTotal) { reportPage++; loadAdminReports(); } });
+      byId('login-form').addEventListener('submit', async event => {
+        event.preventDefault();
+        if (running) return;
+        running = true;
+        button.disabled = true;
+        message('Signing in and checking permissions...');
+        try {
+          const email = byId('email').value.trim();
+          const password = byId('password').value;
+          const { data, error } = await client.auth.signInWithPassword({ email, password });
+          byId('password').value = '';
+          if (error || !data.session) {
+            message('Could not sign in. Check your email, password, and account confirmation.', true);
+            return;
+          }
+          await verifySession(data.session);
+        } catch (error) {
+          view(false);
+          message(error.message || 'Unable to verify administrator access.', true);
+        } finally {
+          running = false;
+          button.disabled = false;
+        }
+      });
+      byId('logout-button').addEventListener('click', async () => {
+        try { await client.auth.signOut(); }
+        finally { view(false); message('Signed out.'); }
+      });
+      (async () => {
+        try {
+          const { data: { session }, error } = await client.auth.getSession();
+          if (error) throw error;
+          if (session) { message('Checking administrator permissions...'); await verifySession(session); }
+        } catch (error) {
+          view(false);
+          message('Could not verify an existing session. Please try signing in again.', true);
+        }
+      })();
+    })();
+  </script>
+</body>
+</html>
