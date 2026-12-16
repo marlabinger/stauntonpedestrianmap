@@ -70,6 +70,13 @@
     .photo-trigger { display:block; padding:0; border:0; background:transparent; cursor:zoom-in; text-align:left; }
     .photo-trigger:focus-visible { outline:3px solid #287be0; outline-offset:3px; }
     .report-photo-thumb { display:block; width:76px; height:58px; object-fit:cover; border-radius:7px; margin-top:7px; }
+    /* Progress status uses its own palette; issue-type marker colors stay unchanged. */
+    .progress-badge { display:inline-flex; align-items:center; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:700; margin:5px 0; }
+    .progress-reported { color:#394b62; background:#e9eef4; }
+    .progress-in_progress { color:#704800; background:#fff0c8; }
+    .progress-completed { color:#176339; background:#e0f4e6; }
+    .progress-details { margin:5px 0 8px; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+    .progress-note { display:block; margin-top:3px; color:var(--ink); }
     .approved-photo-thumbnails { margin-top:8px; font-size:12px; color:var(--muted); }
     .approved-photo-gallery { margin-bottom:5px; }
     .approved-photo-gallery img { width:84px; height:65px; border:1px solid var(--line); }
@@ -180,6 +187,14 @@
         <button class="filter-chip" type="button" data-filter="Broken pedestrian signal">Broken/missing pedestrian signal</button>
         <button class="filter-chip" type="button" data-filter="Other">Other</button>
       </div>
+      <div class="filter-label">Filter by repair progress</div>
+      <div class="filter-row" id="progress-filters" aria-label="Filter by repair progress">
+        <button class="filter-chip active" type="button" data-progress-filter="All" aria-pressed="true">All progress</button>
+        <button class="filter-chip" type="button" data-progress-filter="reported" aria-pressed="false">Reported</button>
+        <button class="filter-chip" type="button" data-progress-filter="in_progress" aria-pressed="false">In Progress</button>
+        <button class="filter-chip" type="button" data-progress-filter="completed" aria-pressed="false">Completed</button>
+      </div>
+      <div class="hint">Progress is based on observations by Staunton Walks, not official City project status. Browser-only draft reports are shown in “All progress” only.</div>
       <div id="report-list"><div class="empty">No reports yet. Add the first one above.</div></div>
 <div class="notice"><strong>Note:</strong> Reporter names, when provided, are kept in administrator-only records and are not displayed publicly. All reports are reviewed before appearing on the public map. Please provide accurate information and avoid including personal or sensitive details in descriptions or photographs. Thank you for helping make Staunton safer and more accessible for everyone!</div>
     </aside>
@@ -295,6 +310,7 @@ const TYPE_COLORS = {
       let supabaseMarkers = [];
       let sharedReports = [];
       let activeFilter = 'All';
+      let activeProgressFilter = 'All';
       let editingId = null;
       let removedPhotoIndexes = new Set();
       let galleryReportId = null;
@@ -325,14 +341,7 @@ function renderSharedMarkers() {
   supabaseMarkers = [];
 
   // Show only approved reports matching the active filters.
-  const visibleShared = sharedReports.filter(report => {
-    const typeMatch =
-      activeFilter === 'All' ||
-      report.type === activeFilter ||
-      (activeFilter === 'Other' && !KNOWN_TYPES.has(report.type));
-
-    return typeMatch;
-  });
+  const visibleShared = sharedReports.filter(approvedReportVisible);
 
   visibleShared.forEach(report => {
     const marker = L.marker([report.lat, report.lng], {
@@ -345,6 +354,8 @@ function renderSharedMarkers() {
       <strong>${safeText(displayType(report.type))}</strong>
       <p>${safeText(report.description || 'No description')}</p>
       <small>Approved community report</small>
+      <div>${progressBadgeHtml(report)}</div>
+      ${progressDetailsHtml(report)}
       <div class="report-actions"><button class="text-button" type="button" data-shared-photos="${safeText(report.id)}">View approved photos</button></div>
     `);
 
@@ -418,7 +429,7 @@ function renderSharedMarkers() {
 async function loadApprovedReports() {
   const { data, error } = await supabaseClient
     .from('reports')
-    .select('id, type, description, lat, lng, created_at')
+    .select('id, type, description, lat, lng, created_at, progress_status, progress_note, progress_observed_on')
     .eq('status', 'approved');
 
   if (error) {
@@ -442,6 +453,24 @@ function persistReports() {
       }
       function safeText(value) {
         return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+      }
+      const PROGRESS_LABELS = { reported:'Reported', in_progress:'In Progress', completed:'Completed' };
+      function progressBadgeHtml(report) {
+        const status = Object.hasOwn(PROGRESS_LABELS, report.progress_status) ? report.progress_status : 'reported';
+        return `<span class="progress-badge progress-${status}">${PROGRESS_LABELS[status]}</span>`;
+      }
+      function progressDetailsHtml(report) {
+        if (!report || report.progress_status === 'reported' || !report.progress_status) return '';
+        const date = typeof report.progress_observed_on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(report.progress_observed_on)
+          ? report.progress_observed_on : null;
+        const note = typeof report.progress_note === 'string' && report.progress_note.trim()
+          ? `<span class="progress-note">${safeText(report.progress_note)}</span>` : '';
+        return `<div class="progress-details">Observed by Staunton Walks${date ? ' · ' + safeText(date) : ''}${note}</div>`;
+      }
+      function approvedReportVisible(report) {
+        const typeMatch = activeFilter === 'All' || report.type === activeFilter ||
+          (activeFilter === 'Other' && !KNOWN_TYPES.has(report.type));
+        return typeMatch && (activeProgressFilter === 'All' || (report.progress_status || 'reported') === activeProgressFilter);
       }
       // Monochrome vector icons for Sidewalk and Lighting (never emoji-rendered).
       const WHITE_PIN_SVGS = {
@@ -470,11 +499,20 @@ function persistReports() {
         return reports.filter(r => {
           const typeMatch = activeFilter === 'All' || r.type === activeFilter ||
             (activeFilter === 'Other' && !KNOWN_TYPES.has(r.type));
-          return typeMatch;
+          return typeMatch && activeProgressFilter === 'All';
         });
       }
       function syncFilters() {
-        document.querySelectorAll('#filters .filter-chip').forEach(b => b.classList.toggle('active', b.dataset.filter === activeFilter));
+        document.querySelectorAll('#filters .filter-chip').forEach(b => {
+          const active = b.dataset.filter === activeFilter;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
+        document.querySelectorAll('#progress-filters .filter-chip').forEach(b => {
+          const active = b.dataset.progressFilter === activeProgressFilter;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
       }
       function clearLocation() {
         selectedLocation = null;
@@ -553,7 +591,7 @@ function persistReports() {
         if (!r) return;
         // If a report is hidden by a filter, clear filters so its marker is visible.
         if (!visibleReports().includes(r)) {
-          activeFilter = 'All'; syncFilters(); renderReports();
+          activeFilter = 'All'; activeProgressFilter = 'All'; syncFilters(); renderReports();
         }
         map.setView([r.lat, r.lng], Math.max(map.getZoom(),16));
         const marker = markers.find(m => m.reportId === String(r.id));
@@ -579,14 +617,7 @@ function renderReports() {
   });
 
   // Filter approved Supabase reports separately.
-  const visibleShared = sharedReports.filter(report => {
-    const typeMatch =
-      activeFilter === 'All' ||
-      report.type === activeFilter ||
-      (activeFilter === 'Other' && !KNOWN_TYPES.has(report.type));
-
-    return typeMatch;
-  });
+  const visibleShared = sharedReports.filter(approvedReportVisible);
 
   // Update the Browse Reports count.
   const totalReports = reports.length + sharedReports.length;
@@ -602,6 +633,7 @@ function renderReports() {
         style="background:${typeColor(r.type)}"></span>
       <div style="flex:1;min-width:0">
         <strong>${safeText(displayType(r.type))}</strong>
+        <div class="hint">Browser-only report · progress not tracked</div>
         <p>
           ${safeText(r.description || 'No description')}
           · ${safeText(formatDate(r.createdAt))}
@@ -635,6 +667,8 @@ function renderReports() {
           · ${safeText(formatDate(r.created_at))}
         </p>
         <p><strong>Approved community report</strong></p>
+        ${progressBadgeHtml(r)}
+        ${progressDetailsHtml(r)}
         <div class="approved-photo-thumbnails" data-approved-thumbnails="${safeText(r.id)}" aria-label="Approved photos for this report"></div>
         <div class="report-actions">
           <button class="text-button" type="button"
@@ -906,7 +940,7 @@ function observeApprovedPhotoRows() {
         if (!persistReports()) { reports = previousReports; return; }
         const wasEditing = Boolean(original);
         resetEditor();
-        activeFilter = 'All'; syncFilters();
+        activeFilter = 'All'; activeProgressFilter = 'All'; syncFilters();
         renderReports();
         $('status').textContent = wasEditing ? 'Report updated in this browser.' : 'Report saved in this browser.';
         if (!wasEditing) {
@@ -917,6 +951,14 @@ function observeApprovedPhotoRows() {
       $('filters').addEventListener('click', event => {
         const button = event.target.closest('[data-filter]'); if (!button) return;
         activeFilter = button.dataset.filter;
+        syncFilters();
+        renderReports();
+        renderSharedMarkers();
+      });
+      $('progress-filters').addEventListener('click', event => {
+        const button = event.target.closest('[data-progress-filter]');
+        if (!button) return;
+        activeProgressFilter = button.dataset.progressFilter;
         syncFilters();
         renderReports();
         renderSharedMarkers();
@@ -944,6 +986,7 @@ if (showShared) {
 
   // Clear filters so the selected report is visible.
   activeFilter = 'All';
+  activeProgressFilter = 'All';
   syncFilters();
   renderReports();
 renderSharedMarkers();
