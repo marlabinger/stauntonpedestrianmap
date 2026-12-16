@@ -29,6 +29,7 @@
     input[type=text],select,textarea { width:100%; border:1px solid #c8d4e1; border-radius:9px; padding:11px 12px; color:var(--ink); background:#fff; }
     textarea { min-height:94px; resize:vertical; }
     input[type=file] { display:block; width:100%; font-size:13px; }
+    .photo-recommendation { margin:8px 0 10px; padding:11px 13px; background:#fff9e9; border-left:4px solid #d39b1f; border-radius:8px; color:#584417; font-size:13px; line-height:1.5; }
     .hint { color:var(--muted); font-size:12px; margin-top:5px; }
     .location-row { display:flex; align-items:center; justify-content:space-between; gap:10px; border:1px solid var(--line); padding:10px 12px; border-radius:9px; font-size:13px; }
     .location-row button { border:0; background:transparent; color:var(--blue); font-weight:650; cursor:pointer; padding:0; }
@@ -145,13 +146,17 @@
         <div class="hint" style="margin-top:10px">Describe what you observed. Public Works evaluates maintenance needs and priorities.</div>
         <label for="description">Description (optional)</label>
         <textarea id="description" maxlength="800" placeholder="Describe what you noticed and how it affects people walking..."></textarea>
+        <label for="reporter-name">Your name (optional)</label>
+        <input id="reporter-name" type="text" maxlength="60" autocomplete="name" placeholder="Your name" aria-describedby="reporter-name-hint" />
+        <div class="hint" id="reporter-name-hint">Only the site administrator can view your name. Leave blank to report anonymously. Please don't include your name in the public description.</div>
         <label for="photo">Add photos (optional)</label>
-        <input id="photo" type="file" accept="image/png,image/jpeg,image/webp" multiple />
-        <div class="hint">Choose up to 4 photos per report (JPG, PNG, or WebP; 5 MB maximum per photo). During editing, newly selected photos are added to the existing gallery.</div>
+        <p class="photo-recommendation" id="photo-recommendation"><strong>📷 Photos are highly recommended!</strong> Photos help document the condition and make your report more useful when we share information with Public Works. You can still submit a report without a photo.</p>
+        <input id="photo" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-describedby="photo-recommendation photo-upload-hint" />
+        <div class="hint" id="photo-upload-hint">Choose up to 4 photos per report (JPG, PNG, or WebP; 5 MB maximum per photo). During editing, newly selected photos are added to the existing gallery.</div>
         <div id="existing-photo" class="existing-photo" hidden></div>
         <div id="photo-verification" class="turnstile-box">
-          <strong>Human verification for photo submissions</strong>
-          <p class="hint">Required only for new reports with photos; text-only reports do not require this check.</p>
+          <strong>Human verification for new reports</strong>
+          <p class="hint">Required for all new reports, with or without photos. Not required when editing a report saved in this browser.</p>
           <div class="cf-turnstile" data-sitekey="0x4AAAAAAFnVCQgir73yinKB"></div>
         </div>
         <label>Issue location *</label>
@@ -172,7 +177,7 @@
         <button class="filter-chip" type="button" data-filter="Other">Other</button>
       </div>
       <div id="report-list"><div class="empty">No reports yet. Add the first one above.</div></div>
-<div class="notice"><strong>Note:</strong> All reports are reviewed before appearing on the public map. Please provide accurate information and avoid including personal or sensitive details in descriptions or photographs. Thank you for helping make Staunton safer and more accessible for everyone!</div>
+<div class="notice"><strong>Note:</strong> Reporter names, when provided, are kept in administrator-only records and are not displayed publicly. All reports are reviewed before appearing on the public map. Please provide accurate information and avoid including personal or sensitive details in descriptions or photographs. Thank you for helping make Staunton safer and more accessible for everyone!</div>
     </aside>
   </main>
   <!-- This short welcome is shown once per browser until browser data is cleared. -->
@@ -483,6 +488,8 @@ function persistReports() {
         $('existing-photo').hidden = true;
         $('existing-photo').innerHTML = '';
         removedPhotoIndexes = new Set();
+        $('reporter-name').disabled = false;
+        $('reporter-name-hint').textContent = "Only the site administrator can view your name. Leave blank to report anonymously. Please don't include your name in the public description.";
         $('status').textContent = '';
       }
       function resetTurnstile() {
@@ -519,6 +526,10 @@ function persistReports() {
         if (!r) return;
         resetEditor();
         editingId = String(r.id);
+        // Legacy browser-local reports cannot store names in the private database.
+        $('reporter-name').value = '';
+        $('reporter-name').disabled = true;
+        $('reporter-name-hint').textContent = 'Reporter names cannot be added while editing older reports saved in this browser.';
         $('issue-type').value = KNOWN_TYPES.has(r.type) ? r.type : 'Other';
         $('description').value = r.description || '';
         chooseLocation(L.latLng(r.lat, r.lng));
@@ -657,6 +668,11 @@ function renderReports() {
         const existingLocalReport = editingId === null ? null : reports.find(r => String(r.id) === editingId);
         const severity = existingLocalReport?.severity || 'Low';
         if (!selectedLocation) { $('status').textContent = 'Please click the map to choose the issue location.'; return; }
+        const reporterName = $('reporter-name').value.trim();
+        if (reporterName.length > 60 || /[\u0000-\u001F\u007F]/u.test(reporterName)) {
+          $('status').textContent = 'Please use a name of 60 characters or fewer without line breaks.';
+          return;
+        }
         const files = Array.from($('photo').files);
         if (files.some(file => !['image/jpeg','image/png','image/webp'].includes(file.type))) {
           $('status').textContent = 'Please choose only JPG, PNG, or WebP images.'; return;
@@ -686,6 +702,7 @@ function renderReports() {
            data.append('type', type);
            data.append('severity', severity);
            data.append('description', $('description').value.trim());
+           if (reporterName) data.append('reporter_name', reporterName);
            data.append('lat', String(selectedLocation.lat));
            data.append('lng', String(selectedLocation.lng));
            data.append('cf-turnstile-response', token);
@@ -742,46 +759,55 @@ function renderReports() {
          }
          const photos = [...keptPhotos, ...newPhotos];
 
-// Send NEW reports without photos to Supabase for approval.
-        // Existing browser-local reports can still be edited locally.
-        if (!original && photos.length === 0) {
-          $('submit-report').disabled = true;
-          $('status').textContent = 'Submitting report for approval...';
-
-          try {
-            const { error } = await supabaseClient
-              .from('reports')
-              .insert({
-                type: type,
-                severity: severity,
-                description: $('description').value.trim(),
-                lat: selectedLocation.lat,
-                lng: selectedLocation.lng,
-                status: 'pending'
-              });
-
-            if (error) {
-              console.error('Report submission failed:', error);
-              $('status').textContent =
-                'Could not submit your report. Please try again.';
-              return;
-            }
-
-            resetEditor();
-            $('status').textContent =
-              'Report submitted successfully! It will appear publicly after approval.';
-            return;
-
-          } catch (error) {
-            console.error('Unexpected submission error:', error);
-            $('status').textContent =
-              'Could not submit your report. Please try again.';
-            return;
-
-          } finally {
-            $('submit-report').disabled = false;
-          }
-        }
+ // New text-only reports use the private-name-aware Edge Function.
+         // Do not insert directly into the publicly readable reports table.
+         if (!original && photos.length === 0) {
+           const token = $('report-form').querySelector('[name="cf-turnstile-response"]')?.value;
+           if (!token) {
+             $('status').textContent = 'Please complete the human verification check first.';
+             return;
+           }
+           const data = new FormData();
+           data.append('type', type);
+           data.append('description', $('description').value.trim());
+           data.append('lat', String(selectedLocation.lat));
+           data.append('lng', String(selectedLocation.lng));
+           data.append('cf-turnstile-response', token);
+           if (reporterName) data.append('reporter_name', reporterName);
+           $('submit-report').disabled = true;
+           $('status').textContent = 'Submitting report for approval...';
+           try {
+             const { data: result, error } = await supabaseClient.functions.invoke(
+               'submit-report-text-only', { body: data }
+             );
+             if (error) {
+               let detail = '';
+               try {
+                 if (typeof error.context?.json === 'function') {
+                   const body = await error.context.json();
+                   detail = typeof body?.error === 'string' ? body.error : '';
+                 }
+               } catch (ignored) { /* Use generic message below. */ }
+               console.error('Text-only report submission failed:', error);
+               $('status').textContent = detail || 'Could not submit your report. Please try again.';
+               return;
+             }
+             if (result?.saved !== true) {
+               $('status').textContent = 'The server did not confirm saving your report. Please try again later.';
+               return;
+             }
+             resetEditor();
+             $('status').textContent = 'Report submitted successfully! It will appear publicly after approval.';
+             return;
+           } catch (error) {
+             console.error('Unexpected text-only submission error:', error);
+             $('status').textContent = 'Could not submit your report. Please try again.';
+             return;
+           } finally {
+             $('submit-report').disabled = false;
+             resetTurnstile();
+           }
+         }
 
         const report = {
           id: original ? original.id : (globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random()),
